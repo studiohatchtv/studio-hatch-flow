@@ -684,6 +684,15 @@
         <div class="field"><label>İsim soyisim</label><input id="pr_k2ad"></div>
         <div class="field"><label>Telefon</label><div style="display:flex; gap:8px;"><input id="pr_k2tel" inputmode="tel" style="flex:1;"><button type="button" class="btn" onclick="callTel('pr_k2tel')">Ara</button></div></div>
       </div>
+      <div style="font-size:12px; font-weight:600; color:var(--text-2); margin:12px 0 6px;">Ödeme bilgileri (hakediş)</div>
+      <div class="field"><label>IBAN</label>
+        <div style="display:flex; gap:8px;"><input id="pr_iban" placeholder="TR00 0000 0000 0000 0000 0000 00" autocomplete="off" spellcheck="false" style="flex:1; font-family:ui-monospace,Menlo,monospace;" oninput="ibanInput(this)"><button type="button" class="btn" onclick="copyIban(this)" title="Kopyala">Kopyala</button></div>
+        <div id="pr_iban_msg" style="font-size:12px; margin-top:4px; color:var(--text-3);"></div></div>
+      <div class="row2">
+        <div class="field"><label>Hesap sahibi</label><input id="pr_hesap" placeholder="IBAN'daki ad / ünvan"></div>
+        <div class="field"><label>Fatura durumu</label><select id="pr_fatura">
+          <option value="">Bilinmiyor</option><option value="fatura">Fatura kesebilir</option><option value="pusula">Kesemez (gider pusulası)</option></select></div>
+      </div>
       <div class="field">
         <label>Sözleşme dosyaları</label>
         <div id="prFileList"></div>
@@ -2266,7 +2275,8 @@ function openProducer(){
   document.getElementById("prUrunLink").innerHTML="";
   document.getElementById("prodDeleteBtn").style.display="none";
   fillStageSelect(); fillSozlesmeSelect();
-  ["pr_magaza","pr_grup","pr_ig","pr_web","pr_k1ad","pr_k1tel","pr_k2ad","pr_k2tel"].forEach(id=>setV(id,""));
+  ["pr_magaza","pr_grup","pr_ig","pr_web","pr_k1ad","pr_k1tel","pr_k2ad","pr_k2tel","pr_iban","pr_hesap","pr_fatura"].forEach(id=>setV(id,""));
+  ibanInput(document.getElementById("pr_iban"));
   document.getElementById("pr_asama").value="Teklif İletildi";
   document.getElementById("pr_sozlesme").value="";
   setupProducerFilesUI();
@@ -2285,6 +2295,8 @@ function openProducerEdit(id){
   document.getElementById("pr_asama").value=p.asama||"Teklif İletildi";
   document.getElementById("pr_sozlesme").value=p.sozlesme_durumu||"";
   setV("pr_k1ad",p.kisi1_ad); setV("pr_k1tel",p.kisi1_tel); setV("pr_k2ad",p.kisi2_ad); setV("pr_k2tel",p.kisi2_tel);
+  setV("pr_iban",ibanFormat(p.iban)); setV("pr_hesap",p.hesap_sahibi); setV("pr_fatura",p.fatura_durumu);
+  ibanInput(document.getElementById("pr_iban"));
   setupProducerFilesUI();
   document.getElementById("prodOverlay").classList.add("show");
 }
@@ -2294,12 +2306,34 @@ async function saveProducer(){
   if(!magaza){ document.getElementById("pr_magaza").focus(); return; }
   const data={ magaza, urun_grubu:gv("pr_grup"), instagram:gv("pr_ig"), website:gv("pr_web"), asama:document.getElementById("pr_asama").value,
     sozlesme_durumu:document.getElementById("pr_sozlesme").value||null,
-    kisi1_ad:gv("pr_k1ad"), kisi1_tel:gv("pr_k1tel"), kisi2_ad:gv("pr_k2ad"), kisi2_tel:gv("pr_k2tel") };
+    kisi1_ad:gv("pr_k1ad"), kisi1_tel:gv("pr_k1tel"), kisi2_ad:gv("pr_k2ad"), kisi2_tel:gv("pr_k2tel"),
+    iban:ibanClean(document.getElementById("pr_iban").value)||null, hesap_sahibi:gv("pr_hesap"), fatura_durumu:gv("pr_fatura") };
+  if(data.iban && !ibanValid(data.iban) && !confirm("IBAN doğrulanamadı (uzunluk veya kontrol hanesi hatalı). Yine de kaydedilsin mi?")) return;
   let error;
   if(editingProducerId){ ({error}=await sb.from("ureticiler").update(data).eq("id",editingProducerId)); }
   else { ({error}=await sb.from("ureticiler").insert(data)); }
-  if(error){ alert("Kaydedilemedi: "+error.message); return; }
+  if(error){ alert(/iban|hesap_sahibi|fatura_durumu/.test(error.message) ? "Kaydedilemedi: ödeme bilgisi alanları veritabanında henüz yok (update-uretici-iban.sql çalıştırılmalı)." : "Kaydedilemedi: "+error.message); return; }
   closeProducer(); await loadProducers(); renderProducers();
+}
+/* üretici — IBAN */
+function ibanClean(v){ return (v||"").toUpperCase().replace(/[^A-Z0-9]/g,""); }
+function ibanFormat(v){ return ibanClean(v).replace(/(.{4})/g,"$1 ").trim(); }
+function ibanValid(v){
+  const s=ibanClean(v); if(!/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(s)) return false;
+  if(s.startsWith("TR") && s.length!==26) return false;
+  const r=(s.slice(4)+s.slice(0,4)).replace(/[A-Z]/g,c=>c.charCodeAt(0)-55);
+  let m=0; for(const ch of r) m=(m*10+Number(ch))%97; return m===1;
+}
+function ibanInput(el){
+  const msg=document.getElementById("pr_iban_msg"); const s=ibanClean(el.value);
+  if(document.activeElement===el){ const f=ibanFormat(s); if(f!==el.value){ el.value=f; } }
+  if(!s){ msg.textContent=""; return; }
+  const ok=ibanValid(s); msg.textContent= ok ? "✓ Geçerli IBAN" : (s.startsWith("TR")&&s.length<26 ? `${s.length}/26 karakter` : "IBAN hatalı görünüyor");
+  msg.style.color= ok ? "#0F6E56" : "var(--text-3)";
+}
+async function copyIban(btn){
+  const s=ibanClean(document.getElementById("pr_iban").value); if(!s) return;
+  try{ await navigator.clipboard.writeText(s); btn.textContent="✓"; setTimeout(()=>btn.textContent="Kopyala",1500); }catch(e){ alert(s); }
 }
 async function deleteProducer(){
   if(!editingProducerId) return; if(!confirm("Bu üretici silinsin mi?")) return;
