@@ -2901,7 +2901,15 @@ function fillKontakSelects(){
 /* başvurular ("Hatch'e Katıl" formu; Dijital Art'ın basvurular tablosundan ayrı) */
 const KATILIM_TUR = ["Tasarımcı & Marka","Atölye","Etkinlik & İş Birliği","HATCH Up · Pop-Up"];
 const KATILIM_DURUM = ["Yeni","İletişime geçildi","Seçildi","Reddedildi"];
-const KATILIM_RENK = { "Yeni":["#fceeee","#c0392b"], "İletişime geçildi":["#E6F1FB","#185FA5"], "Seçildi":["#E1F5EE","#0F6E56"], "Reddedildi":["#f1efe8","#6b6a62"] };
+const KATILIM_DURUM_HATCHUP = ["Yeni","Olumlu döndü","Dekont iletti","Tüm Şartlar Tamam","Olumsuz döndü"];
+const KATILIM_RENK = { "Yeni":["#fceeee","#c0392b"], "İletişime geçildi":["#E6F1FB","#185FA5"], "Seçildi":["#E1F5EE","#0F6E56"], "Reddedildi":["#f1efe8","#6b6a62"],
+  "Olumlu döndü":["#E6F1FB","#185FA5"], "Dekont iletti":["#FFF4D6","#8A5A00"], "Tüm Şartlar Tamam":["#E1F5EE","#0F6E56"], "Olumsuz döndü":["#f1efe8","#6b6a62"] };
+// HATCH Up başvurularının kendi durum akışı var; diğer türler eski listeyi kullanır
+function katilimDurumlari(tur){
+  if(tur===KATILIM_TUR[3]) return KATILIM_DURUM_HATCHUP;
+  if(tur) return KATILIM_DURUM;
+  return [...new Set([...KATILIM_DURUM, ...KATILIM_DURUM_HATCHUP])];
+}
 let katilimlar = [], katilimHata = "";
 let katilimSearch = "", katilimTur = "", katilimDurum = "";
 let editingKatilimId = null;
@@ -2935,8 +2943,8 @@ function renderKatilim(){
     </div>
     <div class="mg-filters">
       <input placeholder="Ad, e-posta, telefon ara…" value="${escapeHtml(katilimSearch)}" oninput="katilimSearch=this.value; renderKatilimTable()">
-      <select onchange="katilimTur=this.value; renderKatilimTable()"><option value="">Tüm türler</option>${KATILIM_TUR.map(t=>`<option ${t===katilimTur?"selected":""}>${escapeHtml(t)}</option>`).join("")}</select>
-      <select onchange="katilimDurum=this.value; renderKatilimTable()"><option value="">Tüm durumlar</option>${KATILIM_DURUM.map(t=>`<option ${t===katilimDurum?"selected":""}>${t}</option>`).join("")}</select>
+      <select onchange="katilimTur=this.value; if(katilimDurum && !katilimDurumlari(katilimTur).includes(katilimDurum)) katilimDurum=''; renderKatilim()"><option value="">Tüm türler</option>${KATILIM_TUR.map(t=>`<option ${t===katilimTur?"selected":""}>${escapeHtml(t)}</option>`).join("")}</select>
+      <select onchange="katilimDurum=this.value; renderKatilimTable()"><option value="">Tüm durumlar</option>${katilimDurumlari(katilimTur).map(t=>`<option ${t===katilimDurum?"selected":""}>${t}</option>`).join("")}</select>
     </div>
     <div class="mg-scroll" id="katilimTable"></div>
   </div>`;
@@ -2969,7 +2977,7 @@ function openKatilim(id){
     ${(b.alanlar||[]).map(a=>blok(a.etiket,a.deger)).join("")}
     ${dosyalar.length?`<div class="field"><label>Dosyalar</label>${dosyalar.map(f=>`<div><a href="${escapeHtml(f.url)}" target="_blank" rel="noopener" style="font-size:14px; color:var(--accent);">📎 ${escapeHtml(f.ad)}</a></div>`).join("")}</div>`:""}
     <div class="field" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;"><button class="btn" onclick="katilimTakvime()">📅 Takvime ekle</button>${etkinlikler.filter(e=>e.katilim_id===b.id).map(e=>`<span class="linkchip" onclick="closeKatilim(); toggleSection('etkinlik'); openEtkinlikEdit('${e.id}')">${fmtFull(e.tarih)} · ${escapeHtml(e.durum)}</span>`).join("")}</div>
-    <div class="field"><label>Durum</label><select id="katilimDurumSel">${KATILIM_DURUM.map(d=>`<option ${d===b.durum?"selected":""}>${d}</option>`).join("")}</select></div>
+    <div class="field"><label>Durum</label><select id="katilimDurumSel">${[...new Set([...katilimDurumlari(b.tur), b.durum].filter(Boolean))].map(d=>`<option ${d===b.durum?"selected":""}>${escapeHtml(d)}</option>`).join("")}</select></div>
     <div class="field"><label>Ekip notu</label><textarea id="katilimNot" rows="3" style="resize:vertical; min-height:64px; line-height:1.5;">${escapeHtml(b.not_admin||"")}</textarea></div>`;
   document.getElementById("basvuruOverlay").classList.add("show");
 }

@@ -41,7 +41,7 @@ create table if not exists public.katilim_basvurulari (
   website    text,
   alanlar    jsonb not null default '[]',   -- [{etiket, deger}] (sıra korunsun diye dizi)
   dosyalar   jsonb not null default '[]',   -- [{ad, yol, url, tur, boyut}]
-  durum      text not null default 'Yeni',  -- Yeni | İletişime geçildi | Seçildi | Reddedildi
+  durum      text not null default 'Yeni',  -- Yeni | İletişime geçildi | Seçildi | Reddedildi  (HATCH Up: Yeni | Olumlu döndü | Dekont iletti | Tüm Şartlar Tamam | Olumsuz döndü)
   not_admin  text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
