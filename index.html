@@ -3511,7 +3511,7 @@ async function deleteGosterim(){
 /* story video (dikey) — etkinlik ve gösterim pencerelerinde ortak */
 const VIDEO_MAX_MB = 50;
 const vidDurum = { si:{ yeni:null, sil:false, mevcut:null }, gs:{ yeni:null, sil:false, mevcut:null } };
-function videoSifirla(p, url){ vidDurum[p]={ yeni:null, sil:false, mevcut: url && (String(url).startsWith(SUPABASE_URL+"/storage/") || /^assets\/video\//.test(url)) ? url : null }; document.getElementById(p+"_vdosya").value=""; videoCiz(p); }
+function videoSifirla(p, url){ vidDurum[p]={ yeni:null, sil:false, mevcut: url && (String(url).startsWith(SUPABASE_URL+"/storage/") || /^assets\/(video|cultural-codes)\//.test(url)) ? url : null }; document.getElementById(p+"_vdosya").value=""; videoCiz(p); }
 function videoCiz(p){
   const d=vidDurum[p], el=document.getElementById(p+"_video");
   const src = d.yeni ? URL.createObjectURL(d.yeni) : (!d.sil && d.mevcut ? (d.mevcut.startsWith("assets/") ? SITE_URL+d.mevcut : d.mevcut) : null);
