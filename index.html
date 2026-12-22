@@ -494,6 +494,15 @@
   <button class="btn btn-primary" onclick="openKontak()">+ Kişi / firma</button>
 </div>
 
+<div class="toolbar" id="anketToolbar" style="display:none;">
+  <button class="btn" onclick="toggleSection('menu')">← Menü</button>
+  <span style="font-weight:600; font-size:15px;">📊 HATCH UP Anketi</span>
+  <div class="spacer"></div>
+  <button class="btn" onclick="anketCsv()">⬇ CSV</button>
+  <button class="btn" onclick="anketEpostaKopyala(this)">✉️ Katılımcı e-postaları</button>
+  <button class="btn" onclick="anketLinkKopyala(this)">🔗 Linki kopyala</button>
+  <a class="btn" href="anket.html" target="_blank" rel="noopener" style="text-decoration:none;">Anketi aç ↗</a>
+</div>
 <div class="toolbar" id="basvuruToolbar" style="display:none;">
   <button class="btn" onclick="toggleSection('menu')">← Menü</button>
   <span style="font-weight:600; font-size:15px;">📨 Başvurular</span>
@@ -1281,7 +1290,7 @@ async function boot() {
   hasWebsite = isAdmin || !!(peopleRows.find(p=>p.user_id===me.id)?.website);
   await loadProjectsAndLines();
   buildChips();
-  await Promise.all([loadContacts(), loadFiles(), loadComments(), loadProducers(), loadProducerFiles(), loadEserler(), loadEserFiles(), loadBildirimler(), loadOdemeler(), loadAvanslar(), loadUrunler(), loadSatislar(), loadZiyaretciler(), loadKayitlar(), loadKatilim(), loadEtkinlikler(), loadSiteAyarlar(), loadGosterimler(), loadTasks()]);
+  await Promise.all([loadContacts(), loadFiles(), loadComments(), loadProducers(), loadProducerFiles(), loadEserler(), loadEserFiles(), loadBildirimler(), loadOdemeler(), loadAvanslar(), loadUrunler(), loadSatislar(), loadZiyaretciler(), loadKayitlar(), loadKatilim(), loadAnket(), loadEtkinlikler(), loadSiteAyarlar(), loadGosterimler(), loadTasks()]);
   toggleSection(SECTIONS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "menu", true);
   subscribe();
   initPush();
@@ -1446,6 +1455,7 @@ function subscribe(){
     .on("postgres_changes", { event:"*", schema:"public", table:"site_ayarlar" }, loadSiteAyarlar)
     .on("postgres_changes", { event:"*", schema:"public", table:"gosterimler" }, async()=>{ await loadGosterimler(); refreshWebsite(); refreshMenu(); })
     .on("postgres_changes", { event:"*", schema:"public", table:"katilim_basvurulari" }, async()=>{ await loadKatilim(); refreshKatilim(); refreshMenu(); })
+    .on("postgres_changes", { event:"*", schema:"public", table:"anket_yanitlari" }, async()=>{ await loadAnket(); if(section==="anket") renderAnket(); refreshMenu(); })
     .on("postgres_changes", { event:"*", schema:"public", table:"is_dosyalari" }, async()=>{ await loadFiles(); if(editingId) renderFileList(editingId); render(); })
     .on("postgres_changes", { event:"*", schema:"public", table:"yorumlar" }, async()=>{ await loadComments(); if(editingId) renderComments(editingId); render(); })
     .on("postgres_changes", { event:"*", schema:"public", table:"ureticiler" }, loadProducers)
@@ -2100,12 +2110,12 @@ async function loadProducerFiles(){
   producerFiles = data || [];
 }
 function producerFileCount(id){ return producerFiles.filter(f=>f.uretici_id===id).length; }
-const SECTIONS=["menu","isler","magaza","finans","rehber","etkinlik","website","basvurular","dijitalart","ureticiler"];   // "ureticiler" → Mağaza içindeki sekme
+const SECTIONS=["menu","isler","magaza","finans","rehber","etkinlik","website","basvurular","anket","dijitalart","ureticiler"];   // "ureticiler" → Mağaza içindeki sekme
 function toggleSection(s, fromHistory){
   if(s==="ureticiler"){ magazaView="ureticiler"; s="magaza"; }
   if(s==="finans" && !hasFinance) s="menu";
   if(s==="magaza" && !hasMagaza) s="menu";
-  if(s==="basvurular" && !isAdmin) s="menu";
+  if((s==="basvurular"||s==="anket") && !isAdmin) s="menu";
   if(s==="website" && !hasWebsite) s="menu";
   if(!SECTIONS.includes(s)) s="menu";
   section=s;
@@ -2114,7 +2124,7 @@ function toggleSection(s, fromHistory){
     if(s==="menu") history.pushState(null,"",location.pathname+location.search);
     else history.pushState(null,"","#"+s);
   }
-  [["taskToolbar","isler"],["prodToolbar","ureticiler"],["finansToolbar","finans"],["eserToolbar","dijitalart"],["magazaToolbar","magaza"],["rehberToolbar","rehber"],["basvuruToolbar","basvurular"],["etkinlikToolbar","etkinlik"],["websiteToolbar","website"]]
+  [["taskToolbar","isler"],["prodToolbar","ureticiler"],["finansToolbar","finans"],["eserToolbar","dijitalart"],["magazaToolbar","magaza"],["rehberToolbar","rehber"],["basvuruToolbar","basvurular"],["anketToolbar","anket"],["etkinlikToolbar","etkinlik"],["websiteToolbar","website"]]
     .forEach(([id,k])=>document.getElementById(id).style.display = s===k ? "flex" : "none");
   toggleCart(false);
   window.scrollTo(0,0);
@@ -2124,6 +2134,7 @@ function toggleSection(s, fromHistory){
   else if(s==="magaza"){ updateMagazaLabel(); setMagazaView(magazaView); }
   else if(s==="rehber"){ setRehberView(rehberView); }
   else if(s==="basvurular"){ renderKatilim(); }
+  else if(s==="anket"){ renderAnket(); }
   else if(s==="etkinlik"){ setEtkinlikView(etkinlikView); }
   else if(s==="website"){ setWebsiteView(websiteView); }
   else { render(); }
@@ -2164,6 +2175,7 @@ function renderMenu(){
     tile("etkinlik","📅","#E6F1FB","Etkinlik Takvimi", `7 gün içinde ${etHafta} etkinlik${etTalep?` · ${etTalep} talep bekliyor`:""}`, etBugun?`Bugün ${etBugun}`:""),
     hasWebsite?tile("website","🌐","#E4E6FF","Website", `${gosterimler.filter(g=>gosterimDurum(g)[0]==="Gösterimde"||gosterimDurum(g)[0]==="Yakında").length} gösterim · ${etkinlikler.filter(e=>e.site_yayinda && (e.durum==="Onaylandı"||e.durum==="Tamamlandı") && etBitis(e)>=todayK).length} etkinlik sitede`, etkinlikler.filter(e=>e.site_yayinda && e.durum!=="Onaylandı" && e.durum!=="Tamamlandı" && e.durum!=="İptal" && etBitis(e)>=todayK).length?"onay bekliyor":""):"",
     isAdmin?tile("basvurular","📨","#F0E6FB","Başvurular", `${katilimlar.length} başvuru · tasarımcı, atölye, etkinlik`, yeniKatilim?`${yeniKatilim} yeni`:""):"",
+    isAdmin?tile("anket","📊","#FDE6E3","HATCH UP Anketi", `${anketYanitlari.length} yanıt · katılımcı geri bildirimi`, ""):"",
     tile("dijitalart","🎨","#FBEAF0","Dijital Art", `${eserler.length} eser${yeniBas?` · ${yeniBas} yeni başvuru`:""}`, ""),
     tile("ekip","👥","#EAF3DE","Ekip", `${peopleRows.length} kişi`, "", "openPeople()"),
   ].join("");
@@ -2962,6 +2974,100 @@ function renderKatilimTable(){
       <td class="st hide-m" style="white-space:nowrap;">${fmtFull(localKey(b.created_at))}</td>
     </tr>`).join(""):`<tr><td colspan="5"><div class="list-empty">${katilimlar.length?"Aramaya uyan başvuru yok.":"Henüz başvuru yok. Linki paylaşınca burada görünecek."}</div></td></tr>`;
   el.innerHTML=`<table class="list"><thead><tr><th>Ad / e-posta</th><th>Tür</th><th class="hide-m">Telefon</th><th>Durum</th><th class="hide-m">Tarih</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+// ===== Anketler · HATCH UP vol-01 katılımcı anketi (anket.html → anket_yanit_gonder) =====
+const ANKET_ID = "hatchup-2026-12";
+const ANKET_SORULAR = [
+  { k:"q1", t:"Hatch Up deneyiminizi genel olarak nasıl değerlendirirsiniz?", tip:"puan", uc:["Hiç memnun kalmadım","Çok memnun kaldım"] },
+  { k:"q2", t:"Organizasyon süreciyle ilgili görüşler", tip:"metin" },
+  { k:"q3", t:"Ziyaretçi yoğunluğu", tip:"tek", s:["Çok yeterli","Yeterli","Orta","Yetersiz","Çok yetersiz"] },
+  { k:"q4", t:"Ziyaretçi profili hedef kitleyle ne ölçüde örtüşüyordu?", tip:"puan", uc:["Hiç örtüşmüyordu","Tamamen örtüşüyordu"] },
+  { k:"q5", t:"Satış performansı beklentileri karşıladı mı?", tip:"tek", s:["Beklentilerimin üzerinde","Beklentilerimi karşıladı","Kısmen karşıladı","Beklentilerimin altında kaldı","Satış odaklı katılım sağlamadım"] },
+  { k:"q6", t:"Satış dışındaki katkılar", tip:"cok", s:["Marka bilinirliği","Yeni müşterilerle tanışma","Sosyal medya görünürlüğü","Yeni iş birliği fırsatları","Diğer tasarımcılarla tanışma","Ürünlerime yönelik geri bildirim alma","Belirgin bir katkı sağlamadı","Diğer"], diger:"q6_other" },
+  { k:"q7", t:"Katılım bedeli, deneyim ve kazanımlara göre", tip:"tek", s:["Oldukça uygun","Uygun","Kısmen uygun","Yüksek","Çok yüksek","Değerlendirmek istemiyorum"] },
+  { k:"q8", t:"Bir sonraki Hatch Up nasıl olsun?", tip:"tek", s:["Tek günlük etkinlik","İki günlük hafta sonu etkinliği","Daha uzun süreli pop-up","Fark etmez"] },
+  { k:"q9", t:"Yeniden katılmayı düşünür müsünüz?", tip:"tek", s:["Kesinlikle evet","Büyük ihtimalle evet","Kararsızım","Büyük ihtimalle hayır","Hayır"] },
+  { k:"q10", t:"Korunmasını istedikleri yönler", tip:"metin" },
+  { k:"q11", t:"Farklı yapmamızı istedikleri", tip:"metin" },
+];
+let anketYanitlari = [], anketHata = "";
+async function loadAnket(){
+  if(!isAdmin) return;
+  try{ const { data, error } = await sb.from("anket_yanitlari").select("*").eq("anket",ANKET_ID).order("gun",{ascending:false}); if(error) throw error; anketYanitlari=data||[]; anketHata=""; }
+  catch(e){ console.error("anket_yanitlari:", e.message); anketYanitlari=[]; anketHata=e.message; }
+}
+function anketLink(){ return new URL("anket.html", location.href.split("#")[0]).href; }
+async function anketLinkKopyala(btn){
+  const eski=btn.textContent;
+  try{ await navigator.clipboard.writeText(anketLink()); btn.textContent="✓ Kopyalandı"; }
+  catch(e){ prompt("Anket linki:", anketLink()); return; }
+  setTimeout(()=>{ btn.textContent=eski; },1500);
+}
+// HATCH UP katılımcıları: başvurusu "Tüm Şartlar Tamam" olanlar (yoksa olumlu dönenler)
+function anketKatilimcilar(){
+  const hu=katilimlar.filter(b=>b.tur===KATILIM_TUR[3] && b.email);
+  const tamam=hu.filter(b=>b.durum==="Tüm Şartlar Tamam");
+  return tamam.length ? tamam : hu.filter(b=>["Olumlu döndü","Dekont iletti"].includes(b.durum));
+}
+async function anketEpostaKopyala(btn){
+  const list=[...new Set(anketKatilimcilar().map(b=>String(b.email).trim().toLowerCase()))];
+  if(!list.length){ alert("Başvurularda HATCH UP katılımcısı bulunamadı (durumu “Tüm Şartlar Tamam” olan)."); return; }
+  const metin=list.join(", "), eski=btn.textContent;
+  try{ await navigator.clipboard.writeText(metin); btn.textContent=`✓ ${list.length} e-posta kopyalandı`; }
+  catch(e){ prompt(`${list.length} e-posta (BCC'ye yapıştır):`, metin); return; }
+  setTimeout(()=>{ btn.textContent=eski; },2200);
+}
+function anketDagilim(q){
+  const say={}; (q.s||[]).forEach(x=>say[x]=0);
+  anketYanitlari.forEach(r=>{ const v=r.yanitlar?.[q.k]; (Array.isArray(v)?v:(v!=null?[v]:[])).forEach(x=>{ say[x]=(say[x]||0)+1; }); });
+  return say;
+}
+function anketBar(etiket,n,toplam){
+  const yuzde=toplam?Math.round(n*100/toplam):0;
+  return `<div style="display:grid; grid-template-columns:minmax(120px,1.1fr) 2fr 64px; gap:10px; align-items:center; font-size:13.5px; padding:4px 0;">
+    <span>${escapeHtml(etiket)}</span>
+    <span style="background:var(--surface-2); border-radius:99px; height:10px; overflow:hidden;"><span style="display:block; height:100%; width:${yuzde}%; background:#C8102E; border-radius:99px;"></span></span>
+    <span style="text-align:right; color:var(--text-2);">${n} · %${yuzde}</span></div>`;
+}
+function renderAnket(){
+  const board=document.getElementById("board"); board.className="";
+  const N=anketYanitlari.length;
+  const ort=k=>{ const v=anketYanitlari.map(r=>Number(r.yanitlar?.[k])).filter(x=>x>=1&&x<=5); return v.length?(v.reduce((a,b)=>a+b,0)/v.length).toFixed(1).replace(".",","):"–"; };
+  const evet=anketYanitlari.filter(r=>["Kesinlikle evet","Büyük ihtimalle evet"].includes(r.yanitlar?.q9)).length;
+  const katilimci=anketKatilimcilar().length;
+  const kart=(icerik)=>`<div style="background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:16px 18px; margin-bottom:12px;">${icerik}</div>`;
+  const baslik=(q,i)=>`<div style="font-weight:600; font-size:14.5px; margin-bottom:8px;"><span style="color:#C8102E;">${i+1}.</span> ${escapeHtml(q.t)}</div>`;
+  const bloklar=ANKET_SORULAR.map((q,i)=>{
+    if(q.tip==="metin"){
+      const list=anketYanitlari.map(r=>({ v:String(r.yanitlar?.[q.k]||"").trim(), g:r.gun })).filter(x=>x.v);
+      return kart(baslik(q,i)+(list.length?list.map(x=>`<div style="font-size:14px; line-height:1.55; white-space:pre-wrap; word-break:break-word; padding:10px 0; border-top:1px solid var(--border);">${escapeHtml(x.v)}<div class="st" style="margin-top:4px;">${fmtFull(x.g)}</div></div>`).join(""):`<div class="st">Henüz yazılı yanıt yok.</div>`));
+    }
+    if(q.tip==="puan"){
+      const d=anketDagilim({k:q.k,s:["1","2","3","4","5"]});
+      return kart(baslik(q,i)+`<div class="st" style="margin-bottom:6px;">Ortalama <b style="color:var(--text); font-size:15px;">${ort(q.k)}</b> / 5 · 1 = ${escapeHtml(q.uc[0])}, 5 = ${escapeHtml(q.uc[1])}</div>`+["5","4","3","2","1"].map(x=>anketBar(x,d[x]||0,N)).join(""));
+    }
+    const d=anketDagilim(q);
+    const diger=q.diger?anketYanitlari.map(r=>String(r.yanitlar?.[q.diger]||"").trim()).filter(Boolean):[];
+    return kart(baslik(q,i)+(q.tip==="cok"?`<div class="st" style="margin-bottom:6px;">Birden fazla seçilebilir; yüzde, yanıt verenlere göre.</div>`:"")+Object.entries(d).map(([k,n])=>anketBar(k,n,N)).join("")+(diger.length?`<div class="st" style="margin-top:8px;">Diğer: ${diger.map(escapeHtml).join(" · ")}</div>`:""));
+  }).join("");
+  board.innerHTML=`<div class="listwrap">
+    ${anketHata?`<div class="mg-warn">Anket yanıtları yüklenemedi. Supabase SQL Editor'de <b>update-anket.sql</b> dosyasını çalıştırın.</div>`:""}
+    <div class="stats">
+      <div class="stat"><span class="n">${N}</span><span class="l">Yanıt${katilimci?` / ${katilimci} katılımcı`:""}</span></div>
+      <div class="stat"><span class="n">${ort("q1")}</span><span class="l">Genel memnuniyet (5)</span></div>
+      <div class="stat"><span class="n">${ort("q4")}</span><span class="l">Kitle uyumu (5)</span></div>
+      <div class="stat"><span class="n">${N?"%"+Math.round(evet*100/N):"–"}</span><span class="l">Yeniden katılır</span></div>
+    </div>
+    <div class="st" style="margin:-4px 0 14px; line-height:1.5;">Anket anonim: kimin yanıt verdiği görünmez. Linki kopyalayıp katılımcılara gönder; “✉️ Katılımcı e-postaları” HATCH UP başvurularında durumu <b>Tüm Şartlar Tamam</b> olanların adreslerini kopyalar (BCC'ye yapıştır).</div>
+    ${N?bloklar:`<div class="list-empty">Henüz yanıt yok. Linki katılımcılara gönderince burada görünecek.</div>`}
+  </div>`;
+}
+function anketCsv(){
+  if(!anketYanitlari.length){ alert("Yanıt yok"); return; }
+  const deger=v=>Array.isArray(v)?v.join(" | "):(v??"");
+  const rows=anketYanitlari.map(r=>[fmtFull(r.gun),...ANKET_SORULAR.map(q=>deger(r.yanitlar?.[q.k])),deger(r.yanitlar?.q6_other)].map(csvGuvenli));
+  csvDownload("hatchup-anket.csv",[["Tarih",...ANKET_SORULAR.map((q,i)=>`${i+1}. ${q.t}`),"6. Diğer"],...rows]);
 }
 function openKatilim(id){
   const b=katilimlar.find(x=>x.id===id); if(!b) return;
